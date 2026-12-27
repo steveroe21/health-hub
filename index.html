@@ -516,6 +516,20 @@ html[data-look=iron]{--accent:#F4B60D;--scarlet:#F4B60D;--dot:#F4B60D;--data:#F4
 .wall-grid{grid-template-columns:1fr 1fr}
 .wall-grid .ci-add{aspect-ratio:auto;min-height:150px}
 .wall-grid .fr{display:block;width:100%;min-height:44px;border:0;background:var(--surface-3);font-weight:700;font-size:14px}
+/* ---------- the coach ---------- */
+.coach{display:block;width:100%;text-align:left;color:inherit;background:#141311;border:3px solid var(--accent);padding:16px;margin:14px 0}
+.co-h{display:inline-block;background:var(--accent);color:#171614;font-weight:800;font-size:14px;padding:3px 9px;margin:-16px 0 12px -16px}
+.co-v{display:block;font-family:var(--display);font-size:25px;line-height:1.12;color:var(--text)}
+.sheet .coach p{color:var(--text);font-size:16.5px;line-height:1.5;margin:12px 0 0}
+.co-m{display:block;color:var(--link);font-weight:700;font-size:15px;margin-top:9px}
+.coach.tease:active{background:var(--surface-2)}
+.co-o{font-weight:800;font-size:16px;color:var(--accent);margin-top:18px}
+.coach ol{margin:8px 0 0;padding-left:22px;font-size:16.5px;font-weight:650;line-height:1.4} .coach li{margin-bottom:7px} .coach li::marker{color:var(--accent);font-weight:800}
+.score{background:var(--surface-2);margin:14px 0}
+.sc-h,.sc-r{display:flex;align-items:center;gap:10px;padding:11px 14px} .sc-h{justify-content:space-between;font-weight:800}
+.sc-r{border-top:2px solid var(--surface)} .sc-k{flex:1;font-weight:650}
+.sc-v{text-align:right;font-weight:800;font-size:17px} .sc-v small{display:block;font-weight:500;font-size:13px;color:var(--muted)}
+.sc-m{width:66px;text-align:center;font-weight:800;font-size:14px;padding:6px 0} .sc-m.ok{background:var(--good-bg);color:var(--good-ink)} .sc-m.no{background:var(--bad-bg);color:var(--bad-ink)}
 
 </style>
 </head>
@@ -1428,7 +1442,7 @@ function ironToday(){
     if (r.goal) sub = r.reached ? '<b class="ok">Goal reached</b>' : f1(r.toGo) + ' kg to ' + f1(r.goal.targetKg) + '. ' +
       (Math.abs(r.diff) < 0.05 ? '<b class="ok">On plan</b>' : '<b class="' + (r.status === 'ahead' ? 'ok' : r.status === 'close' ? 'near' : '') + '">' + f1(Math.abs(r.diff)) + ' kg ' + (r.diff > 0 ? 'over' : 'under') + ' plan</b>');
   }
-  h += '<div class="ledger">' + row('weight', 'weight', 'Body weight', r.last ? f1(r.last.kg) : '–', r.last ? 'kg' : '', sub);
+  h += coachToday() + '<div class="ledger">' + row('weight', 'weight', 'Body weight', r.last ? f1(r.last.kg) : '–', r.last ? 'kg' : '', sub);
   [['distance', 'run', 'Running', 'km'], ['steps', 'steps', 'Steps', '']].forEach(function(a){
     var k = a[0], M = METRICS[k], s = weekStatus(k), t;
     if (!s.goal) t = plural(s.cur.count, k === 'steps' ? 'day' : 'run') + ' logged this week';
@@ -2356,13 +2370,54 @@ function checkinListHtml(){
   return h + '</div>';
 }
 
+/* ---------- Iron look: the coach's word on each check-in ----------
+   Coach.notes = { checkinId: { verdict, body, orders:[…] } }. The scorecard is worked out here from the log and the goals. */
+var Coach = { notes:{} };
+function coachOn(){ return LOOK === 'iron'; }
+function weekScore(c){
+  var end = dnum(c.date), from = end - 6, out = [], g = state.goals.weight, kg = ciKg(c);
+  if (g && kg != null && end >= dnum(g.startDate)){
+    var plan = weightLineAt(g, end), losing = +g.targetKg < +g.startKg;
+    out.push({ k:'Body weight', v:f1(kg) + ' kg', t:'plan ' + f1(plan), ok: losing ? kg <= plan + .05 : kg >= plan - .05 });
+  }
+  [['volume','Lifting'],['distance','Running'],['steps','Steps']].forEach(function(a){
+    var M = METRICS[a[0]], g = state.goals[a[0]]; if (!g || end < dnum(g.startDate)) return;
+    var sum = 0; state[M.list].forEach(function(e){ var n = dnum(e.date); if (n >= from && n <= end) sum += M.val(e); });
+    var need = rampAt(g, weekOf(from));
+    out.push({ k:a[1], v:M.fmt(sum), t:'target ' + M.fmt(need), ok:sum >= need });
+  });
+  return out;
+}
+function scoreHtml(c){
+  var rows = weekScore(c), hit = rows.filter(function(x){ return x.ok; }).length;
+  if (!rows.length) return '';
+  return '<div class="score"><div class="sc-h"><span>Scorecard</span><b>' + hit + ' of ' + rows.length + ' hit</b></div>' + rows.map(function(x){
+    return '<div class="sc-r"><span class="sc-k">' + x.k + '</span><span class="sc-v tnum">' + esc(x.v) + '<small>' + esc(x.t) + '</small></span><span class="sc-m ' + (x.ok ? 'ok' : 'no') + '">' + (x.ok ? 'Hit' : 'Missed') + '</span></div>'; }).join('') + '</div>';
+}
+function coachHtml(c){
+  var n = Coach.notes[c.id];
+  if (!n) return '<div class="coach wait"><div class="co-h">Coach</div><p>Your check-in’s in. Feedback is on its way.</p></div>';
+  return '<div class="coach"><div class="co-h">Coach</div><div class="co-v">' + esc(n.verdict) + '</div>' + String(n.body || '').split(/\n+/).map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') +
+    (n.orders && n.orders.length ? '<div class="co-o">This week’s orders</div><ol>' + n.orders.map(function(o){ return '<li>' + esc(o) + '</li>'; }).join('') + '</ol>' : '') + '</div>';
+}
+function coachToday(){
+  if (!coachOn()) return '';
+  var c = last(state.checkins), tn = tnum(), lastSun = sundayOnOrBefore(tn), missed = 0;
+  if (c) for (var d = isSunday(tn) ? lastSun - 7 : lastSun; d > dnum(c.date); d -= 7) missed++;
+  if (missed) return '<button class="coach tease" data-act="checkin"><span class="co-h">Coach</span><span class="co-v">' + (missed === 1 ? 'You skipped last Sunday’s check-in.' : missed + ' Sundays, no check-in.') + '</span><span class="co-m">Get on the scale and check in</span></button>';
+  if (!c || tn - dnum(c.date) > 6) return '';
+  var n = Coach.notes[c.id];
+  return n ? '<button class="coach tease" data-act="viewci" data-id="' + esc(c.id) + '"><span class="co-h">Coach</span><span class="co-v">' + esc(n.verdict) + '</span><span class="co-m">Read your feedback</span></button>' : '';
+}
+
 /* ---------- looking at a check-in ---------- */
 function checkinView(c){
   var kg = ciKg(c), prev = kg != null ? ciPrevWithKg(c) : null, ps = ciPhotos(c);
   var body = '<div class="label">' + esc(ciDateLong(c.date)) + '</div>';
   body += kg != null ? '<div class="big tnum">' + f1(kg) + '<small>kg</small></div>' + (prev ? '<div class="small text-2 sm-gap">' + signed1(kg - ciKg(prev)) + ' kg since ' + esc(fmtD(prev.date)) + '’s check-in</div>' : '')
                      : '<div class="med muted" style="margin-top:6px">No weight logged</div>';
-  if (c.summary) body += '<div class="label" style="margin-top:20px">The week</div><p class="ci-sum">' + esc(c.summary) + '</p>';
+  if (coachOn()) body += coachHtml(c) + scoreHtml(c);
+  if (c.summary) body += '<div class="label" style="margin-top:20px">' + (coachOn() ? 'What you said' : 'The week') + '</div><p class="ci-sum">' + esc(c.summary) + '</p>';
   if (ps.length) body += '<div class="label" style="margin:20px 0 10px">Progress photos</div><div class="ci-grid">' + ps.map(function(p, i){ return '<button type="button" class="ph" data-pv="' + i + '" aria-label="Open photo ' + (i+1) + '">' + photoTag(p, 'thumb') + '</button>'; }).join('') + '</div>';
   body += '<div class="md-gap"><button class="btn block" data-edit>Edit check-in</button></div>';
   openSheet('Weekly check-in', body, function(sh){

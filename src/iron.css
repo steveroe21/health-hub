@@ -139,3 +139,17 @@ html[data-look=iron]{--accent:#F4B60D;--scarlet:#F4B60D;--dot:#F4B60D;--data:#F4
 .wall-grid{grid-template-columns:1fr 1fr}
 .wall-grid .ci-add{aspect-ratio:auto;min-height:150px}
 .wall-grid .fr{display:block;width:100%;min-height:44px;border:0;background:var(--surface-3);font-weight:700;font-size:14px}
+/* ---------- the coach ---------- */
+.coach{display:block;width:100%;text-align:left;color:inherit;background:#141311;border:3px solid var(--accent);padding:16px;margin:14px 0}
+.co-h{display:inline-block;background:var(--accent);color:#171614;font-weight:800;font-size:14px;padding:3px 9px;margin:-16px 0 12px -16px}
+.co-v{display:block;font-family:var(--display);font-size:25px;line-height:1.12;color:var(--text)}
+.sheet .coach p{color:var(--text);font-size:16.5px;line-height:1.5;margin:12px 0 0}
+.co-m{display:block;color:var(--link);font-weight:700;font-size:15px;margin-top:9px}
+.coach.tease:active{background:var(--surface-2)}
+.co-o{font-weight:800;font-size:16px;color:var(--accent);margin-top:18px}
+.coach ol{margin:8px 0 0;padding-left:22px;font-size:16.5px;font-weight:650;line-height:1.4} .coach li{margin-bottom:7px} .coach li::marker{color:var(--accent);font-weight:800}
+.score{background:var(--surface-2);margin:14px 0}
+.sc-h,.sc-r{display:flex;align-items:center;gap:10px;padding:11px 14px} .sc-h{justify-content:space-between;font-weight:800}
+.sc-r{border-top:2px solid var(--surface)} .sc-k{flex:1;font-weight:650}
+.sc-v{text-align:right;font-weight:800;font-size:17px} .sc-v small{display:block;font-weight:500;font-size:13px;color:var(--muted)}
+.sc-m{width:66px;text-align:center;font-weight:800;font-size:14px;padding:6px 0} .sc-m.ok{background:var(--good-bg);color:var(--good-ink)} .sc-m.no{background:var(--bad-bg);color:var(--bad-ink)}
