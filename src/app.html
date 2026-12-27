@@ -826,6 +826,7 @@ async function pullRemote(){
   (res.data || []).forEach(function(r){ if (!Acc.dirty[r.key]) applyRow(r.key, r.data, s); });
   sortAllIn(s); state = s; saveCache();
   if (FEATURES.food){ try { await pullFood(); } catch(e){} }
+  if (coachOn()){ try { await pullCoach(); } catch(e){} }
   if (!Object.keys(Acc.dirty).length) setSync('ok');
   return true;
 }
@@ -870,7 +871,7 @@ document.addEventListener('visibilitychange', function(){ if (!document.hidden) 
 async function startUser(user, fresh){
   Acc.user = user; Acc.q = {}; Acc.inflight = {};
   Store.mode = 'account'; Store.name = displayName(user);
-  applyLook(lookFor(user));
+  applyLook(lookFor(user)); coachLoad(); pushRefresh();
   loadCache();
   hideAuth();
   ui.view = !fresh && VIEWS.indexOf(location.hash.slice(1)) >= 0 ? location.hash.slice(1) : 'overview';
@@ -1010,6 +1011,9 @@ async function logout(force){
     if (Object.keys(Acc.dirty).length && !force) return false;
   }
   var clean = !Object.keys(Acc.dirty).length;
+  if (coachOn()) await withTimeout(pushTurnOff(), 4000);   // the next person on this phone shouldn't get your notifications
+  try { localStorage.removeItem(coachKey()); } catch(e){}
+  Coach.notes = {}; Coach.uid = null;
   try { if (clean) localStorage.removeItem(cacheKey()); } catch(e){}
   wkDrop();
   Acc.user = null; Acc.q = {}; Acc.inflight = {}; Acc.dirty = {}; PH.urls = {}; PH.waiting = {}; Food.key = null; Food.keyLoaded = false;
@@ -2216,9 +2220,64 @@ function checkinListHtml(){
 }
 
 /* ---------- Iron look: the coach's word on each check-in ----------
-   Coach.notes = { checkinId: { verdict, body, orders:[…] } }. The scorecard is worked out here from the log and the goals. */
-var Coach = { notes:{} };
+   Written each Monday by a scheduled Claude task into coach_feedback, one per Sunday; shown from 11:00 Monday, Dubai time.
+   Coach.notes = { 'YYYY-MM-DD' (the Sunday): { verdict, body, orders:[…] } }. The scorecard is worked out here from the log and the goals. */
+var Coach = { notes:{}, uid:null };
 function coachOn(){ return LOOK === 'iron'; }
+function coachKey(){ return 'healthhub.coach.' + (Acc.user ? Acc.user.id : 'local'); }
+function coachLoad(){ var u = Acc.user ? Acc.user.id : null; if (Coach.uid === u) return; Coach.uid = u; Coach.notes = {}; try { Coach.notes = JSON.parse(localStorage.getItem(coachKey()) || '{}') || {}; } catch(e){} }
+async function pullCoach(){
+  if (!coachOn() || !Acc.user) return;
+  var u = Acc.user.id, res = await sb.from('coach_feedback').select('week_end,verdict,body,orders');
+  if (res.error || !Acc.user || Acc.user.id !== u) return;
+  var m = {}; (res.data || []).forEach(function(x){ if (isDate(x.week_end)) m[x.week_end] = { verdict:x.verdict, body:x.body, orders:Array.isArray(x.orders) ? x.orders : [] }; });
+  Coach.uid = u; Coach.notes = m;
+  try { localStorage.setItem(coachKey(), JSON.stringify(m)); } catch(e){}
+}
+
+/* ---------- notifications: "feedback received" on this phone ---------- */
+var Push = { on:false };
+function pushAble(){ return Store.mode === 'account' && !!CFG.pushKey && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function keyBytes(k){ var b = atob((k + '==='.slice((k.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+async function pushSave(sub){
+  var j = sub.toJSON();
+  var res = await sb.from('push_subscriptions').upsert({ endpoint:j.endpoint, user_id:Acc.user.id, p256dh:j.keys.p256dh, auth:j.keys.auth, updated_at:new Date().toISOString() }, { onConflict:'endpoint' });
+  if (res.error) throw res.error;
+  Push.on = true;
+}
+// Phones quietly change their address now and then, so it's refreshed each time the app opens
+async function pushRefresh(){
+  Push.on = false;
+  if (!coachOn() || !pushAble() || Notification.permission !== 'granted') return;
+  try { var reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub && Acc.user) await pushSave(sub); } catch(e){}
+}
+async function pushTurnOn(){
+  if (!pushAble()) return 'Notifications only work in the app on your Home Screen. In Safari, tap Share, then Add to Home Screen, and open it from there.';
+  var p = await Notification.requestPermission();
+  if (p !== 'granted') return 'Notifications are blocked. Allow them in iPhone Settings → Notifications → Health Hub, then try again.';
+  try {
+    var reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:keyBytes(CFG.pushKey) });
+    try { await pushSave(sub); }
+    catch(e){ await sub.unsubscribe(); await pushSave(await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:keyBytes(CFG.pushKey) })); }   // address last used by another login on this phone
+  } catch(e){ return 'Couldn’t turn on notifications. Check your connection and try again.'; }
+  return '';
+}
+async function pushTest(){
+  try { var r = await sb.functions.invoke('coach-push', { body:{} }); return !r.error && r.data && r.data.sent > 0; } catch(e){ return false; }
+}
+async function pushTurnOff(){
+  Push.on = false;
+  if (!pushAble()) return;
+  try { var reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (sub){ await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); } } catch(e){}
+}
+async function pushTap(btn, done){
+  btn.disabled = true;
+  var err = await pushTurnOn();
+  if (!err && !(await pushTest())) err = 'Notifications are on, but the test didn’t go through. Try again in a minute.';
+  btn.disabled = false;
+  done(err);
+}
 function weekScore(c){
   var end = dnum(c.date), from = end - 6, out = [], g = state.goals.weight, kg = ciKg(c);
   if (g && kg != null && end >= dnum(g.startDate)){
@@ -2240,19 +2299,27 @@ function scoreHtml(c){
     return '<div class="sc-r"><span class="sc-k">' + x.k + '</span><span class="sc-v tnum">' + esc(x.v) + '<small>' + esc(x.t) + '</small></span><span class="sc-m ' + (x.ok ? 'ok' : 'no') + '">' + (x.ok ? 'Hit' : 'Missed') + '</span></div>'; }).join('') + '</div>';
 }
 function coachHtml(c){
-  var n = Coach.notes[c.id];
-  if (!n) return '<div class="coach wait"><div class="co-h">Coach</div><p>Your check-in’s in. Feedback is on its way.</p></div>';
+  var n = Coach.notes[c.date], age = tnum() - dnum(c.date);
+  if (!n) return age > 1 ? '' : '<div class="coach wait"><div class="co-h">Coach</div><p>' + (age === 1 && new Date().getHours() >= 12 ? 'Too late for this week’s feedback. Check in on Sunday next time.' : 'Your check-in’s in. Feedback lands Monday at 11am.') + '</p></div>';
   return '<div class="coach"><div class="co-h">Coach</div><div class="co-v">' + esc(n.verdict) + '</div>' + String(n.body || '').split(/\n+/).map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') +
     (n.orders && n.orders.length ? '<div class="co-o">This week’s orders</div><ol>' + n.orders.map(function(o){ return '<li>' + esc(o) + '</li>'; }).join('') + '</ol>' : '') + '</div>';
 }
 function coachToday(){
   if (!coachOn()) return '';
+  var due = Object.keys(Coach.notes).sort().pop(), nn = due && tnum() - dnum(due) <= 6 ? Coach.notes[due] : null;
+  if (nn) return '<button class="coach tease" data-act="coach" data-week="' + due + '"><span class="co-h">Coach</span><span class="co-v">' + esc(nn.verdict) + '</span><span class="co-m">Read your feedback</span></button>' + pushAsk();
   var c = last(state.checkins), tn = tnum(), lastSun = sundayOnOrBefore(tn), missed = 0;
   if (c) for (var d = isSunday(tn) ? lastSun - 7 : lastSun; d > dnum(c.date); d -= 7) missed++;
-  if (missed) return '<button class="coach tease" data-act="checkin"><span class="co-h">Coach</span><span class="co-v">' + (missed === 1 ? 'You skipped last Sunday’s check-in.' : missed + ' Sundays, no check-in.') + '</span><span class="co-m">Get on the scale and check in</span></button>';
-  if (!c || tn - dnum(c.date) > 6) return '';
-  var n = Coach.notes[c.id];
-  return n ? '<button class="coach tease" data-act="viewci" data-id="' + esc(c.id) + '"><span class="co-h">Coach</span><span class="co-v">' + esc(n.verdict) + '</span><span class="co-m">Read your feedback</span></button>' : '';
+  if (missed) return '<button class="coach tease" data-act="checkin"><span class="co-h">Coach</span><span class="co-v">' + (missed === 1 ? 'You skipped last Sunday’s check-in.' : missed + ' Sundays, no check-in.') + '</span><span class="co-m">Get on the scale and check in</span></button>' + pushAsk();
+  return pushAsk();
+}
+function pushAsk(){ return pushAble() && Notification.permission === 'default' ? '<button class="btn block" data-act="pushon" style="margin-bottom:14px">Notify me when feedback is in</button>' : ''; }
+function coachSheet(week){
+  var c = checkinOn(week); if (c) return checkinView(c);
+  if (!Coach.notes[week]) return;
+  openSheet('No check-in', '<div class="label">' + esc(ciDateLong(week)) + '</div>' + coachHtml({ date:week }) + '<button class="btn primary block" data-ci>Check in now</button>', function(sh){
+    $('[data-ci]', sh).addEventListener('click', function(){ closeSheet(); setTimeout(function(){ checkinSheet(null); }, 280); });
+  });
 }
 
 /* ---------- looking at a check-in ---------- */
@@ -2793,6 +2860,7 @@ function settingsSheet(){
     field('Default rest timer', '<select name="restDefault">' + REST_OPTS.map(function(v){ return '<option value="' + v + '"' + (v === state.prefs.restDefault ? ' selected' : '') + '>' + restLabel(v) + '</option>'; }).join('') + '</select>', 'Used for exercises you haven’t set your own rest time for.') +
     (FEATURES.food ? '<hr><div class="label" style="margin-bottom:10px">Food</div>' +
     '<div class="btn-row"><button class="btn" data-food-targets>Daily targets</button>' + (acct ? '<button class="btn" data-fuel8>' + (Food.key ? 'Fuel8 sync' : 'Connect Fuel8') + '</button>' : '') + '</div>' : '') +
+    (acct && coachOn() ? '<hr><div class="label" style="margin-bottom:10px">Coach</div><p data-pushtxt></p><button class="btn block" data-push></button><div class="err" data-pusherr style="margin-top:8px"></div>' : '') +
     '<hr><div class="label" style="margin-bottom:10px">Hevy</div>' +
     '<button class="btn block" data-hevy>Import workouts from Hevy CSV</button>' +
     '<hr><div class="label" style="margin-bottom:10px">Backup</div>' +
@@ -2812,6 +2880,16 @@ function settingsSheet(){
       if (r.error) return formErr(sh, authMessage(r.error));
       Store.name = nm; render(); toast('Name updated');
     });
+    var pb = $('[data-push]', sh), pt = $('[data-pushtxt]', sh), pe = $('[data-pusherr]', sh);
+    if (pb){
+      var drawPush = function(){ pt.textContent = 'Feedback on your Sunday check-in lands every Monday at 11am, Dubai time. ' + (Push.on ? 'This phone gets a notification.' : 'Turn on notifications to hear about it.'); pb.textContent = Push.on ? 'Turn off notifications' : 'Turn on notifications'; };
+      drawPush();
+      pb.addEventListener('click', async function(){
+        pe.textContent = '';
+        if (Push.on){ pb.disabled = true; await pushTurnOff(); pb.disabled = false; drawPush(); return; }
+        pushTap(pb, function(err){ pe.textContent = err; drawPush(); if (!err) toast('Notifications on. Test sent.'); });
+      });
+    }
     var lo = $('[data-logout]', sh);
     if (lo){
       var armed = false;
@@ -3711,6 +3789,8 @@ document.addEventListener('click', function(ev){
   if (FEATURES.food && act === 'fuel8') return fuel8Sheet();
   if (FEATURES.food && act === 'foodcheck') return checkFoodNow(t);
   if (act === 'wall') return wallSheet();
+  if (act === 'coach') return coachSheet(t.getAttribute('data-week'));
+  if (act === 'pushon') return pushTap(t, function(err){ render(); if (err) openSheet('Notifications', '<p>' + esc(err) + '</p>'); else toast('Notifications on. Test sent.'); });
   if (act === 'exinfo') return exerciseInfoSheet(t.getAttribute('data-name'));
   if (act === 'hevy') return hevySheet();
   if (act === 'startwk') return startEmptyWorkout();

@@ -6,6 +6,11 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.woff2': 'font/w
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(root, p);
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); r.end(fs.readFileSync(f)); }).listen(8771);
 const MOCK = fs.readFileSync(new URL('./test-accounts.mjs', import.meta.url), 'utf8').match(/const MOCK = `([\s\S]*?)`;\n/)[1];
+// extra server parts: feedback, phones, and the notification function
+const COACH = `;(() => { const make = window.supabase.createClient; window.supabase.createClient = (...a) => { const c = make(...a), from = c.from; const L = k => JSON.parse(localStorage.getItem(k) || '[]');
+  c.from = t => t === 'coach_feedback' ? { async select() { return { data: L('mock.coach'), error: null }; } }
+    : t === 'push_subscriptions' ? { async upsert(r) { localStorage.setItem('mock.phones', JSON.stringify([r])); return { error: null }; }, delete() { return { async eq() { localStorage.setItem('mock.phones', '[]'); return { error: null }; } }; } } : from(t);
+  c.functions = { async invoke(n) { return { data: { sent: L('mock.phones').length }, error: null }; } }; return c; }; })();`;
 let bad = 0; const ok = (n, v) => { console.log((v ? 'ok   ' : 'FAIL ') + n); if (!v) bad++; };
 const D = 864e5, day = n => { const d = new Date(Date.now() - n * D); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const S = (w, r, n = 3) => Array.from({ length: n }, () => ({ w, r }));
@@ -20,9 +25,12 @@ const mk = u => [['weights', { entries: [40, 33, 26, 19, 12, 5, 0].map((n, i) =>
 const users = [['uid-iron', 'iron@example.com', 'Steve'], ['uid-other', 'other@example.com', 'Rob']].map(([id, email, n]) => ({ id, email, password: 'secret123', user_metadata: { name: n } }));
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "window.HH_CONFIG={supabaseUrl:'https://x.supabase.co',supabaseKey:'pk',looks:{'uid-iron':'iron'}};" }));
-await ctx.route('**/vendor/supabase.js', r => r.fulfill({ contentType: 'text/javascript', body: MOCK }));
+await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "window.HH_CONFIG={supabaseUrl:'https://x.supabase.co',supabaseKey:'pk',looks:{'uid-iron':'iron'},pushKey:'BCaAfhBq9j-S4t-Dd7oBE1i6fD7zIaryERIo9TAwjLXV46tfbJgQjAyvSnQm3TZ5yRIDqOIPXkpnYs8O9P8soUI'};" }));
+await ctx.route('**/vendor/supabase.js', r => r.fulfill({ contentType: 'text/javascript', body: MOCK + COACH }));
 await ctx.route('**/sw.js', r => r.fulfill({ status: 404, body: '' }));
+await ctx.addInitScript(() => { let sub = null; const reg = { pushManager: { getSubscription: async () => sub, subscribe: async o => (sub = { endpoint: 'https://web.push.apple.com/x', toJSON: () => ({ endpoint: 'https://web.push.apple.com/x', keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => { sub = null; return true; }, len: o.applicationServerKey.length }) } };
+  Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve(reg), register: async () => reg, getRegistration: async () => reg } });
+  let perm = 'default'; window.Notification = { get permission() { return perm; }, requestPermission: async () => (perm = 'granted') }; });
 const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(e.message));
 const W = ms => page.waitForTimeout(ms), look = () => page.evaluate(() => document.documentElement.getAttribute('data-look'));
 const shot = async (n, full) => { if (full) { const h = await page.evaluate(() => { const s = document.querySelector('#scroll'); return s.scrollHeight - s.clientHeight; }); await page.setViewportSize({ width: 390, height: 844 + h }); await W(250); } await page.screenshot({ path: `${shots}/${n}.png` }); if (full) await page.setViewportSize({ width: 390, height: 844 }); };
@@ -63,5 +71,19 @@ await page.click('.lg-add[data-kind=weight]'); await W(350); ok('+ opens weigh-i
 await page.setViewportSize({ width: 320, height: 640 }); await W(250); ok('fits 320px', await noSide() && await page.evaluate(() => { const b = document.querySelector('.iron-bar').getBoundingClientRect().right; return [...document.querySelectorAll('.iron-bar *')].every(e => e.getBoundingClientRect().right <= b); })); await page.screenshot({ path: shots + '/iron-320.png' }); await page.setViewportSize({ width: 390, height: 844 });
 await logout(); ok('back to standard after logout', await look() === null && await page.evaluate(() => localStorage.getItem('healthhub.look')) === null);
 await login('other@example.com'); ok('next person gets the standard look', await look() === null && !(await page.$('.wall')) && await tabs() === 'Today Weight Lifting Running Steps');
+ok('no coach for other accounts', !(await page.$('.coach')) && !(await page.$('[data-act=pushon]')));
+await page.click('[data-act=settings]'); await W(300); ok('no coach settings for other accounts', !(await page.$('[data-push]'))); await page.click('.sheet [data-logout]'); await page.waitForSelector('#auth'); await W(200);
+const dow = new Date().getDay(), sunday = day(dow === 0 ? 7 : dow);
+await page.evaluate(w => localStorage.setItem('mock.coach', JSON.stringify([{ week_end: w, verdict: 'Show up <b>', body: 'Line one.\nLine two.', orders: ['Check in on Sunday.'] }])), dow === 0 ? day(0) : sunday);
+await login('iron@example.com'); await W(300);
+ok('feedback shows on Today, as plain text', (await page.textContent('.coach .co-v')) === 'Show up <b>');
+await page.click('.coach.tease'); await W(350); ok('missed week opens the note', (await page.textContent('.sheet')).includes('Line two.') && await page.isVisible('.sheet [data-ci]')); await page.click('.sheet [data-close]'); await W(350);
+await page.click('[data-act=pushon]'); await W(500); ok('notifications turn on', (await page.textContent('#toast')) === 'Notifications on. Test sent.' && await page.evaluate(() => JSON.parse(localStorage.getItem('mock.phones')).length === 1) && !(await page.$('[data-act=pushon]')));
+await page.click('[data-act=settings]'); await W(350); ok('settings show it on', (await page.textContent('[data-push]')) === 'Turn off notifications'); await page.evaluate(() => document.querySelector('[data-push]').scrollIntoView({ block: 'center' })); await shot('iron-settings');
+await page.click('.sheet [data-close]'); await W(350);
+await page.click('.tab[data-go=weight]'); await page.click('[data-act=checkin]'); await W(350); await page.fill('.sheet [name=kg]', '92.8'); await page.click('.sheet button[type=submit]'); await W(500);
+ok('check-in saves', await page.evaluate(() => window.__hh.state.checkins.length === 1));
+await page.click('.ci-item'); await W(350); ok('check-in has scorecard', (await page.$$('.sheet .sc-r')).length === 4); await page.click('.sheet [data-close]'); await W(350);
+await logout(); ok('logout unhooks this phone', await page.evaluate(() => localStorage.getItem('mock.phones') === '[]' && !localStorage.getItem('healthhub.coach.uid-iron')));
 ok('no page errors ' + errs.join('; '), !errs.length);
 await browser.close(); srv.close(); process.exit(bad ? 1 : 0);
