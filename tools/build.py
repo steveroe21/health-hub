@@ -12,6 +12,7 @@ for line in open(f'{ROOT}/src/exercises.txt'):
     lib.append([n, e, m, sec, t])
 assert '/*%%EXERCISES%%*/[]' in src
 src = src.replace('/*%%EXERCISES%%*/[]', json.dumps(lib, separators=(',', ':')))
+src = src.replace("/*%%IRON%%*/", open(f"{ROOT}/src/iron.css").read())
 dist = f'{ROOT}/dist'
 shutil.rmtree(dist, ignore_errors=True)
 os.makedirs(f'{dist}/artifact'); os.makedirs(f'{dist}/HealthHub/icons')
@@ -19,7 +20,8 @@ os.makedirs(f'{dist}/artifact'); os.makedirs(f'{dist}/HealthHub/icons')
 import base64
 def b64(path): return base64.b64encode(open(path, 'rb').read()).decode()
 FACES = [("Archivo Variable", "archivo-wdth.woff2", "font-weight:100 900;font-stretch:62% 125%"),
-         ("Inter Variable", "inter-wght.woff2", "font-weight:100 900")]
+         ("Inter Variable", "inter-wght.woff2", "font-weight:100 900"),
+         ("Alfa Slab One", "alfa-slab.woff2", "font-weight:400")]  # iron look only; browsers fetch it when it's used
 def fontface(inline):
     out = []
     for fam, f, extra in FACES:
@@ -48,8 +50,8 @@ manifest = {
 open(f'{dist}/HealthHub/manifest.webmanifest', 'w').write(json.dumps(manifest, indent=2))
 
 sw = """// Health Hub service worker: network first, cache fallback (works offline, picks up updates when online)
-const CACHE = 'healthhub-v7';
-const ASSETS = ['./', './index.html', './config.js', './vendor/supabase.js', './fonts/archivo-wdth.woff2', './fonts/inter-wght.woff2', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE = 'healthhub-v8';
+const ASSETS = ['./', './index.html', './config.js', './vendor/supabase.js', './fonts/archivo-wdth.woff2', './fonts/inter-wght.woff2', './fonts/alfa-slab.woff2', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

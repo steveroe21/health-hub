@@ -1,0 +1,67 @@
+// Personal looks: the "iron" design shows only for the account listed in HH_CONFIG.looks, and never leaks to anyone else
+import { chromium } from 'playwright-core';
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const root = new URL('../dist', import.meta.url).pathname, shots = new URL('../shots', import.meta.url).pathname; fs.mkdirSync(shots, { recursive: true });
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.woff2': 'font/woff2' };
+const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(root, p);
+  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); r.end(fs.readFileSync(f)); }).listen(8771);
+const MOCK = fs.readFileSync(new URL('./test-accounts.mjs', import.meta.url), 'utf8').match(/const MOCK = `([\s\S]*?)`;\n/)[1];
+let bad = 0; const ok = (n, v) => { console.log((v ? 'ok   ' : 'FAIL ') + n); if (!v) bad++; };
+const D = 864e5, day = n => { const d = new Date(Date.now() - n * D); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const S = (w, r, n = 3) => Array.from({ length: n }, () => ({ w, r }));
+const push = k => [{ n: 'Bench Press (Barbell)', sets: S(90 + k, 6) }, { n: 'Overhead Press (Barbell)', sets: S(50, 8) }, { n: 'Chest Fly (Machine)', sets: S(70, 12) }];
+const pull = k => [{ n: 'Deadlift (Barbell)', sets: S(140 + k, 5) }, { n: 'Bent Over Row (Barbell)', sets: S(80, 8) }, { n: 'Lat Pulldown (Cable)', sets: S(70, 10) }];
+const legs = k => [{ n: 'Squat (Barbell)', sets: S(120 + k, 5, 5) }, { n: 'Leg Press (Machine)', sets: S(200, 10) }];
+const lifts = []; for (let n = 40, i = 0; n >= 1; n -= 2, i++) lifts.push({ id: 'l' + n, date: day(n), name: ['Push', 'Pull', 'Legs'][i % 3], volume: 9200 + (i * 737) % 3300, vr: 2, sets: 11, durationMin: 48, exercises: [push, pull, legs][i % 3](Math.floor(i / 3) * 2.5), source: 'logger', ts: i });
+const goals = (sk, tk) => ({ weight: { startKg: sk, targetKg: tk, startDate: day(41), targetDate: day(-109) }, volume: { startValue: 30000, target: 42000, startDate: day(41), targetDate: day(-109) }, distance: { startValue: 10, target: 15, startDate: day(41), targetDate: day(-109) }, steps: { startValue: 70000, target: 100000, startDate: day(41), targetDate: day(-109) } });
+const mk = u => [['weights', { entries: [40, 33, 26, 19, 12, 5, 0].map((n, i) => ({ id: 'w' + n, date: day(n), kg: +(95.5 - i * .45).toFixed(1) })) }], ['lifts', { entries: lifts }], ['runs', { entries: [30, 23, 16, 9, 5, 0].map((n, i) => ({ id: 'r' + n, date: day(n), km: 3 + i % 3, durationMin: 17 + i })) }],
+  ['steps', { entries: Array.from({ length: 40 }, (_, n) => ({ id: 's' + n, date: day(n), steps: 8000 + (n * 1931) % 5000 })) }], ['checkins', { entries: [] }],
+  ['settings', { v: 1, goals: goals(95.5, 85), prefs: { weekStart: 1, restDefault: 90, restByEx: {} }, customExercises: [], routines: [{ id: 'p1', name: 'Push day', exercises: push(10).map(x => ({ ...x, rest: 120 })) }] }]].map(([key, data]) => ({ user_id: u, key, data }));
+const users = [['uid-iron', 'iron@example.com', 'Steve'], ['uid-other', 'other@example.com', 'Rob']].map(([id, email, n]) => ({ id, email, password: 'secret123', user_metadata: { name: n } }));
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+await ctx.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "window.HH_CONFIG={supabaseUrl:'https://x.supabase.co',supabaseKey:'pk',looks:{'uid-iron':'iron'}};" }));
+await ctx.route('**/vendor/supabase.js', r => r.fulfill({ contentType: 'text/javascript', body: MOCK }));
+await ctx.route('**/sw.js', r => r.fulfill({ status: 404, body: '' }));
+const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(e.message));
+const W = ms => page.waitForTimeout(ms), look = () => page.evaluate(() => document.documentElement.getAttribute('data-look'));
+const shot = async (n, full) => { if (full) { const h = await page.evaluate(() => { const s = document.querySelector('#scroll'); return s.scrollHeight - s.clientHeight; }); await page.setViewportSize({ width: 390, height: 844 + h }); await W(250); } await page.screenshot({ path: `${shots}/${n}.png` }); if (full) await page.setViewportSize({ width: 390, height: 844 }); };
+const login = async e => { await page.fill('#auth [name=email]', e); await page.fill('#auth [name=password]', 'secret123'); await page.click('#auth button[type=submit]'); await page.waitForSelector('#auth', { state: 'detached' }); await W(500); };
+const logout = async () => { await page.click('[data-act=settings]'); await W(350); await page.click('.sheet [data-logout]'); await page.waitForSelector('#auth'); await W(300); };
+const tabs = () => page.$$eval('.tab:not([hidden])', t => t.map(x => x.textContent.trim()).join(' '));
+const noSide = () => page.evaluate(() => { const s = document.querySelector('#scroll'); return s.scrollWidth <= s.clientWidth; });
+
+await page.goto('http://localhost:8771/HealthHub/'); await page.evaluate(s => localStorage.setItem('mock.server', s), JSON.stringify({ users, rows: [...mk('uid-iron'), ...mk('uid-other')] })); await page.reload(); await page.waitForSelector('#auth');
+ok('login screen is standard', await look() === null);
+await login('other@example.com');
+ok('other account: standard look', await look() === null && (await page.textContent('#title')).startsWith('Welcome Rob') && await page.isVisible('.hero-card') && !(await page.$('.iron-bar')) && !(await page.$('.wall')));
+ok('other account: standard tab order', await tabs() === 'Today Weight Lifting Running Steps'); await shot('other-today', true);
+await page.click('.tab[data-go=lifting]'); ok('other account: no record board', !(await page.$('.rec')));
+await logout(); await login('iron@example.com');
+ok('iron account: iron look', await look() === 'iron' && await page.isVisible('.iron-bar') && await tabs() === 'Today Lifting Weight Running Steps');
+ok('opens on Today', await page.isVisible('.ledger')); await shot('iron-today', true);
+const pic = f => new URL('../img/' + f, import.meta.url).pathname, wallSrc = () => page.getAttribute('.wall img', 'src');
+const stock = await wallSrc();
+await page.click('.wall-btn'); await W(350); await page.click('[data-sec=lifting]'); await page.setInputFiles('.wall-grid input', [pic('icon-src.png'), pic('login-hero.jpg')]); await page.waitForFunction(() => document.querySelectorAll('.wall-grid .cell').length === 2, null, { timeout: 6000 }).catch(() => {});
+ok('two photos added to Lifting', (await page.$$('.wall-grid .cell')).length === 2); await shot('iron-wall');
+await page.click('[data-sec=running]'); ok('Running has its own set', (await page.$$('.wall-grid .cell')).length === 0); await page.setInputFiles('.wall-grid input', pic('icon-maskable-src.png')); await page.waitForSelector('.wall-grid .cell', { timeout: 6000 });
+await page.click('.sheet [data-close]'); await W(350);
+await page.reload({ waitUntil: 'domcontentloaded' }); ok('look is set before login loads', await look() === 'iron'); await W(900);
+ok('Today keeps its own picture', await wallSrc() === stock);
+await page.click('.tab[data-go=lifting]'); const lp = await wallSrc(); await page.click('.tab[data-go=running]'); const rp = await wallSrc(); await page.click('.tab[data-go=weight]');
+ok('photos survive a restart, one set per section', lp !== stock && rp !== stock && lp !== rp && await wallSrc() === stock);
+ok('photos shown in black and white', await page.evaluate(() => getComputedStyle(document.querySelector('.wall img')).filter.includes('grayscale(1)')));
+for (const v of ['lifting', 'weight', 'running', 'steps']) { await page.click(`.tab[data-go=${v}]`); await W(150); ok(v + ': no sideways scroll', await noSide()); await shot('iron-' + v, true); }
+await page.click('.tab[data-go=lifting]'); await page.click('.rec'); await W(350); ok('record opens exercise', await page.isVisible('.sheet .stats')); await shot('iron-record'); await page.click('.sheet [data-close]'); await W(350);
+await page.click('[data-act=startroutine]'); await W(300);
+await page.fill('.exc[data-ei="0"] .set-row[data-si="0"] [data-f=w]', '102.5'); ok('plates a side', (await page.textContent('.exc[data-ei="0"] .load')).includes('25 + 15 + 1.25 a side for 102.5 kg'));
+await page.fill('.exc[data-ei="0"] .set-row[data-si="0"] [data-f=w]', '20'); ok('empty bar', (await page.textContent('.exc[data-ei="0"] .load')).includes('Empty bar'));
+await page.fill('.exc[data-ei="0"] .set-row[data-si="0"] [data-f=w]', '100'); await page.click('.exc[data-ei="0"] .set-row[data-si="0"] [data-wk=check]'); await W(300);
+ok('rest timer runs', await page.isVisible('#restBar')); await shot('iron-workout');
+await page.click('[data-wk=min]'); await page.click('.tab[data-go=overview]'); ok('resume button', (await page.textContent('.ib-go')) === 'Resume workout');
+await page.click('.lg-add[data-kind=weight]'); await W(350); ok('+ opens weigh-in', await page.isVisible('.sheet [name=kg]')); await shot('iron-sheet'); await page.click('.sheet [data-close]'); await W(350);
+await page.setViewportSize({ width: 320, height: 640 }); await W(250); ok('fits 320px', await noSide() && await page.evaluate(() => { const b = document.querySelector('.iron-bar').getBoundingClientRect().right; return [...document.querySelectorAll('.iron-bar *')].every(e => e.getBoundingClientRect().right <= b); })); await page.screenshot({ path: shots + '/iron-320.png' }); await page.setViewportSize({ width: 390, height: 844 });
+await logout(); ok('back to standard after logout', await look() === null && await page.evaluate(() => localStorage.getItem('healthhub.look')) === null);
+await login('other@example.com'); ok('next person gets the standard look', await look() === null && !(await page.$('.wall')) && await tabs() === 'Today Weight Lifting Running Steps');
+ok('no page errors ' + errs.join('; '), !errs.length);
+await browser.close(); srv.close(); process.exit(bad ? 1 : 0);

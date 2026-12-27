@@ -17,6 +17,7 @@
 <script src="vendor/supabase.js"></script>
 <!--/PWA-->
 <title>Health Hub</title>
+<script>try { var lk = localStorage.getItem('healthhub.look'); if (lk) document.documentElement.setAttribute('data-look', lk); } catch(e){}</script>
 <style>
 /*%%FONTFACE%%*/
 :root{
@@ -40,7 +41,7 @@
   --accent-soft:rgba(198,40,61,.20);
   --data:#5E8FD0;
   --goal:#F0566A;
-  --grid:rgba(122,140,163,.18);
+  --grid:rgba(122,140,163,.18);  --axis:rgba(122,140,163,.4);  --hover:rgba(122,140,163,.12);
   --good:#2FBF71;  --good-ink:#86E0AE;  --good-bg:rgba(47,191,113,.16);
   --warn:#E9A83A;  --warn-ink:#F4C677;  --warn-bg:rgba(233,168,58,.16);
   --bad:#C6283D;   --bad-ink:#FF8796;   --bad-bg:rgba(198,40,61,.22);
@@ -374,6 +375,7 @@ textarea.plain{font-family:var(--font);font-size:16px;min-height:72px}
 .steps ul li{margin-bottom:3px}
 .steps b,.sheet p b{color:var(--text);font-weight:650}
 .url{display:block;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;line-height:1.45;background:var(--surface-2);color:var(--text);border-radius:10px;padding:9px 11px;margin:6px 0 8px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+/*%%IRON%%*/
 </style>
 </head>
 <body>
@@ -772,6 +774,19 @@ function writeFailed(err, id){
 var CFG = window.HH_CONFIG || {};
 var sb = null;
 var Acc = { user:null, dirty:{}, q:{}, inflight:{} };
+
+/* ---------- personal looks: some accounts get their own design (HH_CONFIG.looks = { accountId: 'iron' }) ---------- */
+var LOOK = '', LOOK_BG = { iron:'#1E1D1B' };
+function applyLook(name){
+  LOOK = LOOK_BG[name] ? name : '';
+  var root = document.documentElement, bar = $('#tabbar'), lift = $('.tab[data-go="lifting"]');
+  if (LOOK) root.setAttribute('data-look', LOOK); else root.removeAttribute('data-look');
+  // remembered so the next open starts in the right colours before the login has loaded
+  try { if (LOOK) localStorage.setItem('healthhub.look', LOOK); else localStorage.removeItem('healthhub.look'); } catch(e){}
+  $('meta[name=theme-color]').setAttribute('content', LOOK_BG[LOOK] || '#0F2D52');
+  bar.insertBefore(lift, $(LOOK === 'iron' ? '.tab[data-go="weight"]' : '.tab[data-go="running"]'));
+}
+function lookFor(user){ return (CFG.looks && user && CFG.looks[user.id]) || ''; }
 function accountsEnabled(){ return BUILD === 'pwa' && !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase && typeof window.supabase.createClient === 'function'); }
 function displayName(u){
   var m = (u && u.user_metadata) || {};
@@ -855,6 +870,7 @@ document.addEventListener('visibilitychange', function(){ if (!document.hidden) 
 async function startUser(user, fresh){
   Acc.user = user; Acc.q = {}; Acc.inflight = {};
   Store.mode = 'account'; Store.name = displayName(user);
+  applyLook(lookFor(user));
   loadCache();
   hideAuth();
   ui.view = !fresh && VIEWS.indexOf(location.hash.slice(1)) >= 0 ? location.hash.slice(1) : 'overview';
@@ -906,6 +922,7 @@ function offerLegacyData(){
 var HERO_IMG = '%%LOGIN_HERO%%';
 var LOGO = '<svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12l26 18" stroke="var(--goal)" stroke-width="3" stroke-dasharray="4 4"/><path d="M6 9l6 4 4-2 6 9 5-1 7 10" stroke="var(--accent)" stroke-width="3.5"/></svg>';
 function showAuth(mode, note){
+  applyLook('');
   mode = mode || 'login';
   var el = $('#auth');
   if (!el){ el = document.createElement('div'); el.id = 'auth'; el.className = 'auth'; document.body.appendChild(el); }
@@ -1034,7 +1051,8 @@ function render(){
   exIndexCache = null;
   var ft = $('.tab[data-go="food"]'); if (ft) ft.hidden = !FEATURES.food;
   var v = ui.view;
-  $('#title').innerHTML = esc(v === 'overview' && firstName() ? 'Welcome ' + firstName() : TITLES[v]) + '<span class="dot">.</span>';
+  $('#title').innerHTML = esc(v === 'overview' && LOOK === 'iron' ? ironDay() : v === 'overview' && firstName() ? 'Welcome ' + firstName() : TITLES[v]) + '<span class="dot">.</span>';
+  ironWall(v);
   $all('.tab').forEach(function(t){ t.classList.toggle('on', t.getAttribute('data-go') === v); });
   var main = $('#main'), html = '';
   if (Store.mode === 'local' && BUILD !== 'pwa') html += '<div class="banner">Couldn’t connect to your Claude account storage, so entries are only kept in this browser for now. Reopen the page to retry.</div>';
@@ -1073,6 +1091,7 @@ function progBar(frac, paceFrac){
 
 /* ---------- Overview ---------- */
 function viewOverview(){
+  if (LOOK === 'iron') return ironToday();
   var tn = tnum(), d = new Date(tn*864e5), w = weekOf(tn);
   var h = '<div class="hello"><div class="d">' + DOWL[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] +
           ' · day ' + (tn - w + 1) + ' of 7 this week</div></div>';
@@ -1131,6 +1150,187 @@ function remainingText(k, st){
   var left = st.daysLeft + ' day' + (st.daysLeft === 1 ? '' : 's') + ' left';
   if (k === 'steps') return 'Need ' + f0(st.perDay) + ' steps a day · ' + left;
   return 'Need ' + M.fmt(st.remaining) + ' more · ' + left;
+}
+
+/* ---------- Iron look: photos on the wall ----------
+   The person's own pictures, turned black and white, behind each page title. Every section has its own set, moving on daily.
+   They stay on this phone (IndexedDB, so they never crowd out the saved entries): not uploaded, not part of the public code. */
+var WALL_MAX = 4, Wall = { key:null, sets:{}, skip:{} };   // sets: { lifting:[{ u:dataUrl, y:framing % }] }
+var WALL_Y = [[10,'Top'],[35,'Middle'],[60,'Low']], WALL_TONE = 74;
+var WALL_HINT = { overview:'Whatever gets you out the door.', lifting:'Heavy lifting: athletes in the gym.', weight:'The shape you’re working towards.', running:'Running and conditioning work.', steps:'Anyone putting the work in.' };
+function wallDb(mode, fn){
+  return new Promise(function(res, rej){
+    var q = indexedDB.open('healthhub.wall', 1);
+    q.onupgradeneeded = function(){ q.result.createObjectStore('sets'); };
+    q.onerror = function(){ rej(q.error); };
+    q.onsuccess = function(){
+      var t = q.result.transaction('sets', mode), r = fn(t.objectStore('sets'));
+      t.oncomplete = function(){ q.result.close(); res(r.result); };
+      t.onerror = t.onabort = function(){ q.result.close(); rej(t.error); };
+    };
+  });
+}
+function wallLoad(){
+  var k = Acc.user ? Acc.user.id : 'local';
+  if (Wall.key === k) return;
+  Wall.key = k; Wall.sets = {};
+  Promise.resolve().then(function(){ return wallDb('readonly', function(st){ return st.get(k); }); })
+    .then(function(v){ if (v && Wall.key === k){ Wall.sets = v; ironWall(ui.view); } }).catch(function(){});
+}
+// Black and white, and bright shots pulled down to the same dark, moody exposure as the rest (dark ones are left alone)
+function wallTone(im){
+  var W = im.naturalWidth, H = im.naturalHeight, k = Math.min(1, 1200 / Math.max(W, H)), cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(W*k)); cv.height = Math.max(1, Math.round(H*k));
+  var cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(im, 0, 0, cv.width, cv.height);
+  var px = cx.getImageData(0, 0, cv.width, cv.height), d = px.data, hist = new Array(256).fill(0), i, v;
+  for (i = 0; i < d.length; i += 4){ v = Math.round(.299*d[i] + .587*d[i+1] + .114*d[i+2]); d[i] = v; hist[v]++; }
+  // squeezes the highlights (courts, white walls) and leaves the shadows, so faces stay readable
+  function curve(g){ return hist.map(function(_, x){ x /= 255; var t = Math.pow(x, 1 + Math.min(.3, (g - 1) * .3)); return 255 * t / (1 + (g - 1) * .45 * t); }); }
+  function mean(c){ var t = 0; hist.forEach(function(n, x){ t += n * c[x]; }); return t / (d.length / 4); }
+  var lo = 1, hi = 9, g = 1;
+  if (mean(curve(1)) > WALL_TONE) for (i = 0; i < 18; i++){ g = (lo + hi) / 2; if (mean(curve(g)) > WALL_TONE) lo = g; else hi = g; }
+  var c = curve(g).map(Math.round);
+  for (i = 0; i < d.length; i += 4) d[i] = d[i+1] = d[i+2] = c[d[i]];
+  cx.putImageData(px, 0, 0);
+  return cv.toDataURL('image/jpeg', .8);
+}
+async function wallSave(){ try { var k = Wall.key, v = Wall.sets; await wallDb('readwrite', function(st){ return st.put(v, k); }); return true; } catch(e){ return false; } }
+function ironWall(v){
+  var head = $('.page-head'), el = $('.wall', head), btn = $('.wall-btn', head);
+  if (LOOK !== 'iron'){ if (el) el.remove(); if (btn) btn.remove(); head.classList.remove('tall'); Wall.key = null; Wall.sets = {}; return; }
+  wallLoad();
+  if (!el){
+    head.insertAdjacentHTML('afterbegin', '<div class="wall"><img alt=""></div>');
+    head.insertAdjacentHTML('beforeend', '<button class="wall-btn" data-act="wall">' + CAMERA + '<span></span></button>');
+    el = $('.wall', head); btn = $('.wall-btn', head);
+    $('img', el).addEventListener('click', wallNext);
+  }
+  head.classList.toggle('tall', v !== 'steps');
+  var set = Wall.sets[v] || [], n = set.length, it = n ? set[(tnum() + (Wall.skip[v] || 0)) % n] : null, src = it ? it.u : HERO_IMG, im = $('img', el);
+  if (im.getAttribute('src') !== src) im.src = src;
+  im.style.objectPosition = it ? '50% ' + it.y + '%' : '';
+  $('span', btn).textContent = n ? 'Photos' : 'Add photos';
+}
+function wallNext(){ var v = ui.view; if ((Wall.sets[v] || []).length > 1){ Wall.skip[v] = (Wall.skip[v] || 0) + 1; ironWall(v); } }
+function wallSheet(){
+  var sec = ui.view;
+  openSheet('Photos on the wall', '<div class="seg" style="margin-top:0">' + VIEWS.map(function(v){ return '<button type="button" data-sec="' + v + '">' + TITLES[v] + '</button>'; }).join('') + '</div><p data-hint></p><div class="wall-grid"></div><div class="err"></div><p class="small muted">Up to ' + WALL_MAX + ' for each page, always black and white. Bright shots are darkened to match. They stay on this phone.</p>', function(sh){
+    var g = $('.wall-grid', sh);
+    $all('[data-sec]', sh).forEach(function(b){ b.addEventListener('click', function(){ sec = b.getAttribute('data-sec'); formErr(sh, ''); draw(); }); });
+    function draw(){
+      var set = Wall.sets[sec] || [];
+      $all('[data-sec]', sh).forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-sec') === sec); });
+      $('[data-hint]', sh).textContent = WALL_HINT[sec] || '';
+      g.innerHTML = set.map(function(p, i){ var f = WALL_Y.filter(function(o){ return o[0] === p.y; })[0]; return '<div class="cell"><img alt="Photo ' + (i+1) + '" src="' + esc(p.u) + '" style="object-position:50% ' + p.y + '%"><button class="fr" data-fr="' + i + '">Show: ' + (f ? f[1] : 'Custom') + '</button><button class="ci-x" data-rm="' + i + '" aria-label="Remove photo ' + (i+1) + '">×</button></div>'; }).join('') +
+        (set.length < WALL_MAX ? '<label class="ci-add">' + CAMERA + 'Add photos<input type="file" accept="image/*" multiple aria-label="Add photos"></label>' : '');
+      var inp = $('input', g); if (inp) inp.addEventListener('change', add);
+      $all('[data-fr]', g).forEach(function(b){ b.addEventListener('click', function(){ var p = Wall.sets[sec][+b.getAttribute('data-fr')], at = WALL_Y.map(function(o){ return o[0]; }).indexOf(p.y); p.y = WALL_Y[(at + 1) % WALL_Y.length][0]; wallSave(); draw(); ironWall(ui.view); }); });
+      $all('[data-rm]', g).forEach(function(b){ b.addEventListener('click', function(){ Wall.sets[sec].splice(+b.getAttribute('data-rm'), 1); wallSave(); draw(); ironWall(ui.view); }); });
+    }
+    async function add(ev){
+      formErr(sh, '');
+      var at = sec, set = Wall.sets[at] = Wall.sets[at] || [], msg = '';
+      var fs = Array.prototype.slice.call(ev.target.files || []).slice(0, WALL_MAX - set.length);
+      for (var i = 0; i < fs.length; i++){
+        var L = null;
+        try {
+          L = await loadImageFile(fs[i]);
+          set.push({ u:wallTone(L.im), y:WALL_Y[0][0] });
+        } catch(e){ msg = 'One of those pictures couldn’t be opened. Try a JPG or a screenshot.'; }
+        finally { if (L) URL.revokeObjectURL(L.url); }
+      }
+      if (!(await wallSave())) msg = 'These photos couldn’t be saved on this phone, so they’ll go when you close the app.';
+      draw(); ironWall(ui.view); formErr(sh, msg);
+    }
+    draw();
+  });
+}
+
+/* ---------- Iron look: Today ---------- */
+function ironDay(){ var d = new Date(tnum()*864e5); return DOWL[d.getUTCDay()] + ' ' + d.getUTCDate() + '\u00a0' + MON[d.getUTCMonth()]; }
+// This week's bar: one plate a side per session (taller = more kg moved), dashed plates = sessions still needed for the target
+function ironBarSvg(vols, ghosts, avg){
+  var max = Math.max.apply(null, vols.concat([avg, 1])), n = vols.length + ghosts, W = 340, H = 116, cy = H/2;
+  var pw = n > 7 ? Math.floor(120 / n) - 3 : 15, inner = 128, o = [];
+  o.push('<rect x="2" y="' + (cy-3) + '" width="' + (W-4) + '" height="6" fill="#171614"/>');
+  [-1, 1].forEach(function(side){
+    function rect(from, w, h, extra){ var x = side > 0 ? W - inner + from : inner - from - w; o.push('<rect x="' + x.toFixed(1) + '" y="' + (cy - h/2).toFixed(1) + '" width="' + w + '" height="' + h.toFixed(1) + '" ' + extra + '/>'); }
+    rect(0, 7, 24, 'fill="#171614"');
+    var at = 10;
+    vols.forEach(function(v){ rect(at, pw, 40 + 74 * v / max, 'rx="2.5" fill="#171614"'); at += pw + 3; });
+    for (var i = 0; i < ghosts; i++){ rect(at + 1, pw - 2, 38 + 74 * avg / max, 'rx="2.5" fill="#F4B60D" stroke="#171614" stroke-width="2" stroke-dasharray="5 4"'); at += pw + 3; }
+  });
+  return '<svg class="ib-svg" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' + o.join('') + '</svg>';
+}
+function plural(n, w){ return n + ' ' + w + (n === 1 ? '' : 's'); }
+function ironToday(){
+  var st = weekStatus('volume'), lastLift = last(state.lifts), live = WK && WK.mode !== 'routine';
+  var vols = state.lifts.filter(function(l){ return weekOf(dnum(l.date)) === st.w && l.volume > 0; }).map(function(l){ return +l.volume; });
+  var recent = state.lifts.filter(function(l){ return l.volume > 0; }).slice(-8), avg = recent.length ? recent.reduce(function(a, l){ return a + (+l.volume); }, 0) / recent.length : 0;
+  var more = st.goal && avg ? Math.ceil(st.remaining / avg) : 0, line;
+  var left = st.daysLeft === 1 ? 'Last day of the week.' : st.daysLeft + ' days left.';
+  if (!st.goal) line = plural(st.cur.count, 'session') + ' this week.';
+  else if (st.status === 'hit') line = 'Target hit. ' + plural(st.cur.count, 'session') + ', ' + f0(st.req) + ' kg cleared.';
+  else line = f0(st.remaining) + ' kg short of ' + f0(st.req) + '.' + (more ? ' About ' + plural(more, 'more session') + '.' : '') + ' ' + left;
+  var h = '<section class="iron-bar"><button class="ib-main" data-go="lifting"><span class="ib-num tnum">' + f0(st.cur.sum) + '<small>kg this week</small></span>' +
+    ironBarSvg(vols.slice(-12), Math.min(more, Math.max(0, 12 - vols.length), 6), avg) + '<span class="ib-line">' + esc(line) + '</span>' +
+    (lastLift ? '<span class="ib-last">Last session: ' + esc(relDay(lastLift.date)) + (lastLift.volume ? ', ' + f0(lastLift.volume) + ' kg' : '') + '</span>' : '') + '</button>' +
+    '<button class="ib-go" data-act="' + (live ? 'resumewk' : 'add') + '" data-kind="lift">' + (live ? 'Resume workout' : 'Start lifting') + '</button></section>';
+
+  function row(view, kind, name, val, unit, sub, prog){
+    return '<div class="lg-row"><button class="lg-main" data-go="' + view + '"><span class="lg-top"><span class="lg-k">' + name + '</span><span class="lg-v tnum">' + esc(val) + (unit ? '<small>' + unit + '</small>' : '') + '</span></span>' +
+      (sub ? '<span class="lg-s">' + sub + '</span>' : '') + (prog || '') + '</button><button class="lg-add" data-act="add" data-kind="' + kind + '" aria-label="Log ' + name.toLowerCase() + '">' + ICON.plus + '</button></div>';
+  }
+  var r = weightStatus(), sub = 'No weigh-ins yet';
+  if (r.last){
+    sub = 'Weighed ' + esc(relDay(r.last.date).replace(/^(Today|Yesterday)$/, function(x){ return x.toLowerCase(); }));
+    if (r.goal) sub = r.reached ? '<b class="ok">Goal reached</b>' : f1(r.toGo) + ' kg to ' + f1(r.goal.targetKg) + '. ' +
+      (Math.abs(r.diff) < 0.05 ? '<b class="ok">On plan</b>' : '<b class="' + (r.status === 'ahead' ? 'ok' : r.status === 'close' ? 'near' : '') + '">' + f1(Math.abs(r.diff)) + ' kg ' + (r.diff > 0 ? 'over' : 'under') + ' plan</b>');
+  }
+  h += '<div class="ledger">' + row('weight', 'weight', 'Body weight', r.last ? f1(r.last.kg) : '–', r.last ? 'kg' : '', sub);
+  [['distance', 'run', 'Running', 'km'], ['steps', 'steps', 'Steps', '']].forEach(function(a){
+    var k = a[0], M = METRICS[k], s = weekStatus(k), t;
+    if (!s.goal) t = plural(s.cur.count, k === 'steps' ? 'day' : 'run') + ' logged this week';
+    else if (s.status === 'hit') t = '<b class="ok">Target hit</b>';
+    else t = (k === 'steps' ? f0(s.perDay) + ' a day to hit ' + f0(s.req) : f1(s.remaining) + ' km short of ' + f1(s.req)) + '. ' + (s.status === 'pace' ? '<b class="ok">On pace</b>' : '<b>Behind</b>');
+    h += row(M.view, a[1], a[2], k === 'steps' ? f0(s.cur.sum) : f1(s.cur.sum), a[3], t, s.goal ? progBar(s.pct, s.paceFrac).replace(/div/g, 'span') : '');
+  });
+  return h + '</div>' + foodTodayHtml() + checkinTodayHtml();
+}
+// The record board: the heaviest sets on file
+function ironRecords(){
+  var by = {};
+  state.lifts.forEach(function(l){ (l.exercises || []).forEach(function(x){
+    var t = exType(x.n); if (t !== 'wr' && t !== 'wbw') return;
+    var b = by[x.n] = by[x.n] || { n:x.n, t:t, w:0, r:0 };
+    (x.sets || []).forEach(function(s){ if (s.t !== 'w' && s.r > 0 && s.w > 0 && (s.w > b.w || (s.w === b.w && s.r > b.r))){ b.w = s.w; b.r = s.r; b.d = l.date; } });
+  }); });
+  var top = Object.keys(by).map(function(k){ return by[k]; }).filter(function(b){ return b.w > 0; })
+    .sort(function(a, b){ return b.w - a.w || b.r - a.r; }).slice(0, 6);
+  if (!top.length) return '';
+  return '<div class="section-title">Record board</div><div class="ledger honours">' + top.map(function(b){
+    return '<button class="rec" data-act="exinfo" data-name="' + esc(b.n) + '"><span style="min-width:0"><span class="n" style="display:block">' + esc(b.n) + '</span><span class="d" style="display:block">' + esc(relDay(b.d)) + '</span></span>' +
+      '<span class="w">' + (b.t === 'wbw' ? '+' : '') + nf2.format(b.w) + '<small>kg × ' + b.r + '</small></span></button>'; }).join('') + '</div>';
+}
+// What to put on each side of a 20 kg bar for the next set
+var PLATES = [25, 20, 15, 10, 5, 2.5, 1.25], BAR_KG = 20;
+function platesFor(kg){
+  var side = Math.round((kg - BAR_KG) / 2 * 1000) / 1000, out = [];
+  if (side < 0) return null;
+  PLATES.forEach(function(p){ while (side >= p - 1e-9){ out.push(p); side -= p; } });
+  return side > 1e-6 ? null : out;
+}
+function loadHtml(x){
+  if (LOOK !== 'iron' || !WK || WK.mode === 'routine' || exInfo(x.n).e !== 'Barbell' || exType(x.n) !== 'wr' || /curl|\bez\b|trap bar|hex bar|landmine|t[- ]bar/i.test(x.n)) return '';
+  var si = 0; while (si < x.sets.length - 1 && x.sets[si].done) si++;
+  var s = x.sets[si]; if (!s) return '';
+  var raw = String(s.w == null ? '' : s.w).trim() || suggestion(s, previousSets(x.n, WK.editId)[si], 'w'), kg = parseDec(raw);
+  var ps = kg > 0 ? platesFor(kg) : null; if (!ps) return '';
+  if (!ps.length) return '<span><b>Empty bar</b>, ' + BAR_KG + ' kg</span>';
+  var at = 14, o = '<rect x="0" y="17" width="12" height="4" fill="var(--stone)"/><rect x="10" y="12" width="4" height="14" fill="var(--stone)"/>';
+  ps.forEach(function(p){ var h = { 25:36, 20:36, 15:31, 10:26, 5:20, 2.5:15, 1.25:12 }[p], w = p >= 20 ? 8 : p >= 10 ? 7 : 5; o += '<rect x="' + (at + 1) + '" y="' + (19 - h/2) + '" width="' + w + '" height="' + h + '" rx="1.5" fill="var(--accent)"/>'; at += w + 2; });
+  o += '<rect x="' + at + '" y="17" width="10" height="4" fill="var(--stone)"/>';
+  return '<svg viewBox="0 0 ' + (at + 10) + ' 38" width="' + (at + 10) + '" height="38" aria-hidden="true">' + o + '</svg><span><b>' + ps.map(function(p){ return nf2.format(p); }).join(' + ') + '</b> a side for ' + nf2.format(kg) + ' kg</span>';
 }
 
 /* ---------- Weight view ---------- */
@@ -1394,10 +1594,10 @@ function drawWeeklyChart(host, key){
   var o = ['<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="' + esc(M.title) + ' per week">'];
   for (var v = 0; v <= hi + 1e-9; v += step){
     var yy = Y(v).toFixed(1);
-    o.push('<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + (v === 0 ? 'rgba(122,140,163,.4)' : 'var(--grid)') + '" stroke-width="1"/>');
+    o.push('<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + (v === 0 ? 'var(--axis)' : 'var(--grid)') + '" stroke-width="1"/>');
     o.push('<text x="' + (m.l - 7) + '" y="' + yy + '" text-anchor="end" dominant-baseline="middle">' + esc(M.axis(v)) + '</text>');
   }
-  o.push('<rect class="hb" y="' + m.t + '" height="' + ph + '" width="' + band.toFixed(1) + '" fill="rgba(122,140,163,.12)" rx="6" style="display:none"/>');
+  o.push('<rect class="hb" y="' + m.t + '" height="' + ph + '" width="' + band.toFixed(1) + '" fill="var(--hover)" rx="6" style="display:none"/>');
   data.forEach(function(d, i){
     if (d.future || d.sum <= 0) return;
     var x = X(i) - bw/2, y = Y(d.sum), hgt = Math.max(1, Y(0) - y);
@@ -2409,10 +2609,10 @@ function drawFoodChart(host){
   var o = ['<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Calories per day">'];
   for (var v = 0; v <= hi + 1e-9; v += step){
     var yy = Y(v).toFixed(1);
-    o.push('<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + (v === 0 ? 'rgba(122,140,163,.4)' : 'var(--grid)') + '" stroke-width="1"/>');
+    o.push('<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + (v === 0 ? 'var(--axis)' : 'var(--grid)') + '" stroke-width="1"/>');
     o.push('<text x="' + (m.l - 7) + '" y="' + yy + '" text-anchor="end" dominant-baseline="middle">' + axis(v) + '</text>');
   }
-  o.push('<rect class="hb" y="' + m.t + '" height="' + ph + '" width="' + band.toFixed(1) + '" fill="rgba(122,140,163,.12)" rx="5" style="display:none"/>');
+  o.push('<rect class="hb" y="' + m.t + '" height="' + ph + '" width="' + band.toFixed(1) + '" fill="var(--hover)" rx="5" style="display:none"/>');
   data.forEach(function(d, i){
     if (!d.e) return;
     var x = X(i) - bw/2, y = Y(d.e.kcal), hgt = Math.max(1, Y(0) - y), r = Math.min(3, bw/2, hgt);
@@ -2965,6 +3165,7 @@ function exCardHtml(x, i){
   if (!R) h += '<input class="exc-note" data-f="note" autocomplete="off" placeholder="Add notes here…" value="' + esc(x.note || '') + '">';
   h += '<button class="exc-rest" data-wk="rest">' + ICON.timer + 'Rest timer: ' + restLabel(x.rest) + '</button>';
   if (!R && liftsBody(x.n, t)){ var bk = bodyKgOn(wkDay()); h += '<div class="exc-bw">' + (bk ? 'Volume counts your body weight (' + nf1.format(bk) + ' kg)' : 'Log a weigh-in and your body weight counts towards volume') + '</div>'; }
+  if (LOOK === 'iron') h += '<div class="load">' + loadHtml(x) + '</div>';
   h += '<div class="set-row hd" style="--gc:' + gc + '"><div>SET</div>' + (R ? '' : '<div>PREVIOUS</div>') + cols.map(function(c){ return '<div>' + colLabel(c, t) + '</div>'; }).join('') + (R ? '' : '<div aria-label="Done">' + ICON.check.replace('stroke-width="3"', 'stroke-width="2.4" width="14" height="14"') + '</div>') + '</div>';
   x.sets.forEach(function(s, si){
     var p = prev[si], lab = label(s);
@@ -3033,6 +3234,7 @@ function onWkInput(ev){
   if (f === 'note'){ x.note = t.value; wkPersist(); return; }
   var row = t.closest('.set-row'), s = x.sets[+row.getAttribute('data-si')];
   s[f] = t.value;
+  if (f === 'w' && LOOK === 'iron') $('.load', card).innerHTML = loadHtml(x);
   if (s.done){ updateWkStats(); }
   wkPersist();
 }
@@ -3396,6 +3598,7 @@ function liftingTopHtml(){
       '<button class="icon-btn sm" data-act="routinemenu" data-id="' + esc(r.id) + '" aria-label="Routine options">⋯</button></div>' +
       '<button class="btn primary block md-gap" data-act="startroutine" data-id="' + esc(r.id) + '">Start Routine</button></div>';
   });
+  if (LOOK === 'iron') h += ironRecords();
   return h + '<div class="section-title">Progress</div>';
 }
 function routineMenu(id){
@@ -3466,6 +3669,8 @@ document.addEventListener('click', function(ev){
   if (FEATURES.food && act === 'foodtargets') return foodTargetSheet();
   if (FEATURES.food && act === 'fuel8') return fuel8Sheet();
   if (FEATURES.food && act === 'foodcheck') return checkFoodNow(t);
+  if (act === 'wall') return wallSheet();
+  if (act === 'exinfo') return exerciseInfoSheet(t.getAttribute('data-name'));
   if (act === 'hevy') return hevySheet();
   if (act === 'startwk') return startEmptyWorkout();
   if (act === 'resumewk') return openLogger();
