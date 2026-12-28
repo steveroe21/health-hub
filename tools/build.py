@@ -75,7 +75,7 @@ shutil.copytree(f'{ROOT}/vendor', f'{dist}/HealthHub/vendor')
 shutil.copytree(f'{ROOT}/fonts', f'{dist}/HealthHub/fonts')
 
 def icon(size, maskable=False):
-    # rendered from the brand board by tools/make-icons.mjs (brand font, Egyptian Blue tile, red dot)
+    # rendered from img/icon-arm.svg by tools/make-icons.mjs (flexed arm, Egyptian Blue tile, red wristband)
     src = Image.open(f'{ROOT}/img/' + ('icon-maskable-src.png' if maskable else 'icon-src.png')).convert('RGB')
     return src.resize((size, size), Image.LANCZOS)
 
