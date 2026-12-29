@@ -15,7 +15,16 @@
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
 <title>Health Hub</title>
-<script>try { var lk = localStorage.getItem('healthhub.look'); if (lk) document.documentElement.setAttribute('data-look', lk); } catch(e){}</script>
+<script>
+// tab and Home Screen icons follow the account's look (Safari uses whatever is set when "Add to Home Screen" is tapped)
+function lookIcons(look){
+  var iron = look === 'iron', set = function(rel, href, sizes){ var l = document.querySelector('link[rel="' + rel + '"]'); if (!l) return; if (sizes) l.setAttribute('sizes', sizes); if (l.getAttribute('href') !== href) l.setAttribute('href', href); };
+  set('manifest', iron ? 'manifest-iron.webmanifest' : 'manifest.webmanifest');
+  set('apple-touch-icon', iron ? 'icons/iron-apple-touch-icon.png' : 'icons/apple-touch-icon.png');
+  set('icon', iron ? 'icons/iron-tab.png' : 'icons/icon-192.png', iron ? '64x64' : '192x192');
+}
+try { var lk = localStorage.getItem('healthhub.look'); if (lk) { document.documentElement.setAttribute('data-look', lk); lookIcons(lk); } } catch(e){}
+</script>
 <style>
 @font-face{font-family:'Archivo Variable';font-style:normal;font-display:swap;font-weight:100 900;font-stretch:62% 125%;src:url(fonts/archivo-wdth.woff2) format('woff2-variations'),url(fonts/archivo-wdth.woff2) format('woff2')}
 @font-face{font-family:'Inter Variable';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-wght.woff2) format('woff2-variations'),url(fonts/inter-wght.woff2) format('woff2')}
@@ -939,6 +948,7 @@ function applyLook(name){
   // remembered so the next open starts in the right colours before the login has loaded
   try { if (LOOK) localStorage.setItem('healthhub.look', LOOK); else localStorage.removeItem('healthhub.look'); } catch(e){}
   $('meta[name=theme-color]').setAttribute('content', LOOK_BG[LOOK] || '#0F2D52');
+  lookIcons(LOOK);
   bar.insertBefore(lift, $(LOOK === 'iron' ? '.tab[data-go="weight"]' : '.tab[data-go="running"]'));
 }
 function lookFor(user){ return (CFG.looks && user && CFG.looks[user.id]) || ''; }

@@ -36,16 +36,21 @@ const W = ms => page.waitForTimeout(ms), look = () => page.evaluate(() => docume
 const shot = async (n, full) => { if (full) { const h = await page.evaluate(() => { const s = document.querySelector('#scroll'); return s.scrollHeight - s.clientHeight; }); await page.setViewportSize({ width: 390, height: 844 + h }); await W(250); } await page.screenshot({ path: `${shots}/${n}.png` }); if (full) await page.setViewportSize({ width: 390, height: 844 }); };
 const login = async e => { await page.fill('#auth [name=email]', e); await page.fill('#auth [name=password]', 'secret123'); await page.click('#auth button[type=submit]'); await page.waitForSelector('#auth', { state: 'detached' }); await W(500); };
 const logout = async () => { await page.click('[data-act=settings]'); await W(350); await page.click('.sheet [data-logout]'); await page.waitForSelector('#auth'); await W(300); };
+const icons = () => page.evaluate(() => ['manifest', 'apple-touch-icon', 'icon'].map(r => document.querySelector(`link[rel="${r}"]`).getAttribute('href')).join(' '));
+const HH = 'manifest.webmanifest icons/apple-touch-icon.png icons/icon-192.png', ARM = 'manifest-iron.webmanifest icons/iron-apple-touch-icon.png icons/iron-tab.png';
 const tabs = () => page.$$eval('.tab:not([hidden])', t => t.map(x => x.textContent.trim()).join(' '));
 const noSide = () => page.evaluate(() => { const s = document.querySelector('#scroll'); return s.scrollWidth <= s.clientWidth; });
 
 await page.goto('http://localhost:8771/HealthHub/'); await page.evaluate(s => localStorage.setItem('mock.server', s), JSON.stringify({ users, rows: [...mk('uid-iron'), ...mk('uid-other')] })); await page.reload(); await page.waitForSelector('#auth');
 ok('login screen is standard', await look() === null);
+ok('login screen: hh icon', await icons() === HH);
 await login('other@example.com');
+ok('other account: hh icon', await icons() === HH);
 ok('other account: standard look', await look() === null && (await page.textContent('#title')).startsWith('Welcome Rob') && await page.isVisible('.hero-card') && !(await page.$('.iron-bar')) && !(await page.$('.wall')));
 ok('other account: standard tab order', await tabs() === 'Today Weight Lifting Running Steps'); await shot('other-today', true);
 await page.click('.tab[data-go=lifting]'); ok('other account: no record board', !(await page.$('.rec')));
 await logout(); await login('iron@example.com');
+ok('iron account: arm icon, files exist', await icons() === ARM && ARM.split(' ').every(f => fs.existsSync(path.join(root, 'HealthHub', f))));
 ok('iron account: iron look', await look() === 'iron' && await page.isVisible('.iron-bar') && await tabs() === 'Today Lifting Weight Running Steps');
 ok('opens on Today', await page.isVisible('.ledger')); await shot('iron-today', true);
 const pic = f => new URL('../img/' + f, import.meta.url).pathname, wallSrc = () => page.getAttribute('.wall img', 'src');
@@ -54,7 +59,7 @@ await page.click('.wall-btn'); await W(350); await page.click('[data-sec=lifting
 ok('two photos added to Lifting', (await page.$$('.wall-grid .cell')).length === 2); await shot('iron-wall');
 await page.click('[data-sec=running]'); ok('Running has its own set', (await page.$$('.wall-grid .cell')).length === 0); await page.setInputFiles('.wall-grid input', pic('icon-maskable-src.png')); await page.waitForSelector('.wall-grid .cell', { timeout: 6000 });
 await page.click('.sheet [data-close]'); await W(350);
-await page.reload({ waitUntil: 'domcontentloaded' }); ok('look is set before login loads', await look() === 'iron'); await W(900);
+await page.reload({ waitUntil: 'domcontentloaded' }); ok('look is set before login loads', await look() === 'iron' && await icons() === ARM); await W(900);
 ok('Today keeps its own picture', await wallSrc() === stock);
 await page.click('.tab[data-go=lifting]'); const lp = await wallSrc(); await page.click('.tab[data-go=running]'); const rp = await wallSrc(); await page.click('.tab[data-go=weight]');
 ok('photos survive a restart, one set per section', lp !== stock && rp !== stock && lp !== rp && await wallSrc() === stock);

@@ -5,7 +5,7 @@ self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c =>
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) {}
-  e.waitUntil(self.registration.showNotification(d.title || 'Health Hub', { body: d.body || 'Feedback received on your check-in.', icon: './icons/icon-192.png', tag: 'coach' }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Health Hub', { body: d.body || 'Feedback received on your check-in.', icon: './icons/iron-192.png', tag: 'coach' }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

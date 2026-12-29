@@ -48,6 +48,9 @@ manifest = {
   ]
 }
 open(f'{dist}/HealthHub/manifest.webmanifest', 'w').write(json.dumps(manifest, indent=2))
+# same app, iron look icon (src/app.html points to this one for accounts with that look)
+iron = {**manifest, "background_color": "#1E1D1B", "theme_color": "#1E1D1B", "icons": [{**i, "src": i["src"].replace("icons/icon-", "icons/iron-")} for i in manifest["icons"]]}
+open(f'{dist}/HealthHub/manifest-iron.webmanifest', 'w').write(json.dumps(iron, indent=2))
 
 sw = """// Health Hub service worker: network first, cache fallback (works offline, picks up updates when online)
 const CACHE = 'healthhub-v9';
@@ -56,7 +59,7 @@ self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c =>
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) {}
-  e.waitUntil(self.registration.showNotification(d.title || 'Health Hub', { body: d.body || 'Feedback received on your check-in.', icon: './icons/icon-192.png', tag: 'coach' }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Health Hub', { body: d.body || 'Feedback received on your check-in.', icon: './icons/iron-192.png', tag: 'coach' }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
@@ -74,8 +77,12 @@ shutil.copy(f'{ROOT}/config.js', f'{dist}/HealthHub/config.js')
 shutil.copytree(f'{ROOT}/vendor', f'{dist}/HealthHub/vendor')
 shutil.copytree(f'{ROOT}/fonts', f'{dist}/HealthHub/fonts')
 
+def iron_icon(size, kind=''):
+    # rendered from img/icon-iron*.svg by tools/make-icons.mjs
+    return Image.open(f'{ROOT}/img/icon-iron{kind}-src.png').convert('RGB').resize((size, size), Image.LANCZOS)
+
 def icon(size, maskable=False):
-    # rendered from img/icon-arm.svg by tools/make-icons.mjs (flexed arm, Egyptian Blue tile, red wristband)
+    # rendered from the brand board by tools/make-icons.mjs (brand font, Egyptian Blue tile, red dot)
     src = Image.open(f'{ROOT}/img/' + ('icon-maskable-src.png' if maskable else 'icon-src.png')).convert('RGB')
     return src.resize((size, size), Image.LANCZOS)
 
@@ -83,6 +90,11 @@ icon(180).save(f'{dist}/HealthHub/icons/apple-touch-icon.png')
 icon(192).save(f'{dist}/HealthHub/icons/icon-192.png')
 icon(512).save(f'{dist}/HealthHub/icons/icon-512.png')
 icon(512, True).save(f'{dist}/HealthHub/icons/icon-512-maskable.png')
+iron_icon(180).save(f'{dist}/HealthHub/icons/iron-apple-touch-icon.png')
+iron_icon(192).save(f'{dist}/HealthHub/icons/iron-192.png')
+iron_icon(512).save(f'{dist}/HealthHub/icons/iron-512.png')
+iron_icon(512, '-maskable').save(f'{dist}/HealthHub/icons/iron-512-maskable.png')
+iron_icon(64, '-tab').save(f'{dist}/HealthHub/icons/iron-tab.png')
 
 readme = """HEALTH HUB - put it on your iPhone
 ====================================
@@ -113,6 +125,7 @@ with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
 # site files at the repo root (served by GitHub Pages)
 shutil.copy(f'{dist}/HealthHub/index.html', f'{ROOT}/index.html')
 shutil.copy(f'{dist}/HealthHub/manifest.webmanifest', f'{ROOT}/manifest.webmanifest')
+shutil.copy(f'{dist}/HealthHub/manifest-iron.webmanifest', f'{ROOT}/manifest-iron.webmanifest')
 shutil.copy(f'{dist}/HealthHub/sw.js', f'{ROOT}/sw.js')
 shutil.rmtree(f'{ROOT}/icons', ignore_errors=True)
 shutil.copytree(f'{dist}/HealthHub/icons', f'{ROOT}/icons')

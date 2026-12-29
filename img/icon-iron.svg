@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Health Hub iron look icon: jacked arm in gold linework on rubber -->
+  <rect width="1024" height="1024" fill="#1E1D1B"/>
+  <g id="arm">
+    <g fill="none" stroke="#E9AE1C" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#A5351F" stroke="none" d="M630 285 H826 C832 336 850 372 874 404 C800 432 710 434 638 410 C644 370 642 330 630 285 Z"/>
+      <path stroke-width="38" d="M-400 700 L-40 700 C20 900 170 985 340 978 C500 970 580 872 664 826 C730 836 790 900 856 884 C920 866 938 814 926 768 C976 690 980 580 930 490 C890 420 836 380 826 287 C854 255 865 212 865 162 C865 116 836 90 794 95 C782 69 745 64 721 79 C698 63 660 66 642 92 C601 85 575 111 575 157 C575 210 591 252 630 285 C652 370 628 450 620 570 C618 400 570 232 452 232 C340 232 270 350 206 476 C160 392 80 350 0 350 L-400 350"/>
+      <path stroke-width="38" d="M620 570 C612 650 560 706 470 722"/>
+      <path stroke-width="38" d="M206 476 C222 560 200 640 140 700"/>
+      <path stroke-width="28" d="M150 812 C270 880 420 872 530 800"/>
+      <path stroke-width="28" d="M500 330 C532 390 540 450 530 510"/>
+      <path stroke-width="28" d="M620 570 C700 586 756 640 776 728"/>
+      <path stroke-width="28" d="M583 186 H769 c44 0 44 62 0 62 h-56"/>
+      <path stroke-width="28" d="M721 88 V180"/>
+      <path stroke-width="28" d="M638 410 C710 434 800 432 874 404"/>
+      <path stroke-width="28" d="M630 285 H826"/>
+    </g>
+  </g>
+</svg>
